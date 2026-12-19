@@ -1,4 +1,4 @@
--- BozoHub v7 — ESP + Silent + Aimlock (método Camera o Mouse) · FOV Center/Cursor · todo OFF
+-- BozoHub v8 — ESP + Silent + Aimlock (Camera/Mouse) · FOV sigue al cursor en modo Cursor · todo OFF
 local Players    = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace  = game:GetService("Workspace")
@@ -14,12 +14,11 @@ local State = {
     MenuKey = Enum.KeyCode.RightShift,
     ESP = { Enabled=false, Boxes=false, Names=false, HealthBar=false, Tracers=false,
             TeamCheck=false, NPCs=false, MaxDistance=1200, Color=Color3.fromRGB(255,255,255) },
-    Aim = { Enabled=false, Mode="Silent",           -- "Silent" | "Aimlock"
-            AimlockMethod="Camera",                 -- "Camera" | "Mouse"
+    Aim = { Enabled=false, Mode="Silent",
+            AimlockMethod="Camera",
             TeamCheck=true, WallCheck=true, HeadOnly=true,
             IncludeNPCs=false, FOV=80, FOVColor=Color3.fromRGB(0,255,180),
-            FOVMode="Center",                       -- "Center" | "Cursor"
-            ShowFOV=true, Hitchance=75, Smoothness=6, MaxDistance=1200,
+            FOVMode="Center", ShowFOV=true, Hitchance=75, Smoothness=6, MaxDistance=1200,
             Keybind=Enum.KeyCode.E, HoldToAim=true, TriggerButton="MouseButton1" },
 }
 
@@ -29,9 +28,6 @@ local Silent = { _enabled=false, _mode="silent", _teamCheck=true, _visibleCheck=
     _originalCFrameNew=nil, _originalCFrameAngles=nil,
     _gunModule=nil, _originalSendShootUtil=nil }
 
--- ============================================================
--- HELPERS
--- ============================================================
 local function isAlive(m) local h=m:FindFirstChildOfClass("Humanoid"); return h and h.Health>0 end
 local function getAimPart(m)
     if Silent._targetMode=="head_only" then
@@ -64,7 +60,8 @@ local function getTargets()
     return list
 end
 
-local function getFOVOrigin()
+-- Posición actual del cursor, o centro de pantalla si LockCenter
+local function getCursorPos()
     if State.Aim.FOVMode=="Cursor" then
         return Vector2.new(Mouse.X, Mouse.Y)
     end
@@ -73,7 +70,7 @@ local function getFOVOrigin()
 end
 
 local function getClosestTarget()
-    local origin=getFOVOrigin()
+    local origin=getCursorPos()
     local camPos=Camera.CFrame.Position
     local best,bestD=nil,math.huge
     for _,m in ipairs(getTargets()) do
@@ -244,8 +241,17 @@ local function installAllStrategies()
 end
 
 -- ============================================================
--- AIMLOCK — método Camera (lerp CFrame) o Mouse (mousemoverel)
+-- AIMLOCK: Camera lerp + Mouse move + tracking alrededor del cursor
 -- ============================================================
+local aimCursorDot = Drawing.new("Circle")
+aimCursorDot.Visible=false; aimCursorDot.Filled=true; aimCursorDot.NumSides=16
+aimCursorDot.Thickness=0; aimCursorDot.Radius=3; aimCursorDot.Color=Color3.fromRGB(255,255,255)
+aimCursorDot.Transparency=0.5
+
+local aimCursorLine = Drawing.new("Line")
+aimCursorLine.Visible=false; aimCursorLine.Thickness=1.5
+aimCursorLine.Color=Color3.fromRGB(255,255,255)
+
 local function aimlockCamera(target, dt)
     if not target then return end
     local camCF = Camera.CFrame
@@ -266,24 +272,19 @@ local function aimlockMouse(target, dt)
     end
 end
 
-local function applyAimlock(target, dt)
-    if not target then return end
-    if State.Aim.AimlockMethod == "Mouse" then
-        aimlockMouse(target, dt)
-    else
-        aimlockCamera(target, dt)
-    end
-end
-
--- ============================================================
--- FOV DRAWING
--- ============================================================
-local fovCircle=Drawing.new("Circle")
+-- FOV circle con Drawing: se mueve con el cursor en modo Cursor
+local fovCircle = Drawing.new("Circle")
 fovCircle.Visible=false; fovCircle.Filled=false; fovCircle.NumSides=64
 fovCircle.Thickness=1.5; fovCircle.Color=State.Aim.FOVColor
-local fovDot=Drawing.new("Circle")
+
+local fovDot = Drawing.new("Circle")
 fovDot.Visible=false; fovDot.Filled=true; fovDot.NumSides=12; fovDot.Thickness=0
 fovDot.Radius=2; fovDot.Color=Color3.fromRGB(255,255,255)
+
+-- línea del cursor al objetivo más cercano (feedback visual del aimlock)
+local aimLine = Drawing.new("Line")
+aimLine.Visible=false; aimLine.Thickness=1
+aimLine.Color=Color3.fromRGB(255,80,80)
 
 -- ============================================================
 -- ESP
@@ -349,14 +350,30 @@ RunService.RenderStepped:Connect(function(dt)
     end
     for m,d in pairs(espCache) do if not seen[m] then hideEsp(d) end end
 
-    local origin=getFOVOrigin()
+    local origin = getCursorPos()
     fovCircle.Visible=State.Aim.Enabled and State.Aim.ShowFOV
     fovCircle.Position=origin; fovCircle.Radius=State.Aim.FOV; fovCircle.Color=State.Aim.FOVColor
     fovDot.Visible=fovCircle.Visible; fovDot.Position=origin
+    aimCursorDot.Visible = State.Aim.Enabled and State.Aim.ShowFOV and State.Aim.FOVMode=="Cursor"
+    aimCursorDot.Position = origin
 
-    if State.Aim.Enabled and Silent._mode=="aimlock" and shouldAimNow() and passHitchance() then
+    local active = State.Aim.Enabled and Silent._mode=="aimlock" and shouldAimNow() and passHitchance()
+    if active then
         local t=getClosestTarget()
-        if t then applyAimlock(t, dt) end
+        if t then
+            aimLine.Visible = State.Aim.ShowFOV
+            aimLine.From = origin
+            aimLine.To = t.screen
+            if State.Aim.AimlockMethod=="Mouse" then
+                aimlockMouse(t, dt)
+            else
+                aimlockCamera(t, dt)
+            end
+        else
+            aimLine.Visible=false
+        end
+    else
+        aimLine.Visible=false
     end
 end)
 
@@ -666,7 +683,6 @@ makeToggle(aimPage,"Aimlock Enabled",false,function(v)
     State.Aim.Enabled=v; Silent._enabled=v; Silent._mode="aimlock"; State.Aim.Mode="Aimlock"
 end)
 
--- selector de método
 local methodRow=Instance.new("Frame")
 methodRow.Size=UDim2.new(1,0,0,36); methodRow.BackgroundColor3=ROW; methodRow.BorderSizePixel=0
 methodRow.Parent=aimPage; corner(methodRow,6)
@@ -790,14 +806,13 @@ statusLbl.Parent=setPage; corner(statusLbl,6)
 
 local infoLbl=Instance.new("TextLabel")
 infoLbl.Size=UDim2.new(1,0,0,80); infoLbl.BackgroundColor3=ROW; infoLbl.BorderSizePixel=0
-infoLbl.Text="Todo arranca apagado. Silent usa hooks; Aimlock tiene método Camera (lerp de cámara) o Mouse (mousemoverel con suavizado). FOV: Center = centro de pantalla; Cursor = sigue al mouse."
+infoLbl.Text="Todo arranca apagado. Silent usa hooks. Aimlock: Camera (lerp de cámara) o Mouse (mousemoverel con suavizado). FOV Cursor sigue al mouse con un punto y una línea al objetivo."
 infoLbl.TextColor3=TXT; infoLbl.Font=Enum.Font.Gotham; infoLbl.TextSize=12
 infoLbl.TextWrapped=true; infoLbl.TextXAlignment=Enum.TextXAlignment.Left
 infoLbl.Parent=setPage; corner(infoLbl,6)
 
 selectTab(1)
 
--- INIT
 Silent._enabled=false; State.Aim.Enabled=false
 Silent._teamCheck=State.Aim.TeamCheck
 Silent._visibleCheck=State.Aim.WallCheck
