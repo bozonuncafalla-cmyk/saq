@@ -1,4 +1,4 @@
--- BozoHub v5 — ESP + Silent/Aimlock/MouseMove · todo OFF · UI configurable
+-- BozoHub v6 — ESP + Silent/Aimlock/MouseMove · FOV Center/Cursor · todo OFF
 local Players    = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace  = game:GetService("Workspace")
@@ -8,22 +8,28 @@ local RS         = game:GetService("ReplicatedStorage")
 local Tween      = game:GetService("TweenService")
 local Camera     = Workspace.CurrentCamera
 local LP         = Players.LocalPlayer
+local Mouse      = LP:GetMouse()
 
 local State = {
     MenuKey = Enum.KeyCode.RightShift,
     ESP = { Enabled=false, Boxes=false, Names=false, HealthBar=false, Tracers=false,
             TeamCheck=false, NPCs=false, MaxDistance=1200, Color=Color3.fromRGB(255,255,255) },
     Aim = { Enabled=false, Mode="Silent", TeamCheck=true, WallCheck=true, HeadOnly=true,
-            IncludeNPCs=false, FOV=80, FOVColor=Color3.fromRGB(0,255,180), ShowFOV=true,
-            Hitchance=75, Smoothness=6, MaxDistance=1200,
+            IncludeNPCs=false, FOV=80, FOVColor=Color3.fromRGB(0,255,180),
+            FOVMode="Center",           -- "Center" | "Cursor"
+            ShowFOV=true, Hitchance=75, Smoothness=6, MaxDistance=1200,
             Keybind=Enum.KeyCode.E, HoldToAim=true, TriggerButton="MouseButton1" },
 }
+
 local Silent = { _enabled=false, _mode="silent", _teamCheck=true, _visibleCheck=true,
     _targetMode="head_only", _fovRadius=80, _fovRadiusSq=6400,
     _hitchance=75, _smoothness=6, _hookInstalled=false, _hookStrategy=nil,
     _originalCFrameNew=nil, _originalCFrameAngles=nil,
     _gunModule=nil, _originalSendShootUtil=nil }
 
+-- ============================================================
+-- HELPERS
+-- ============================================================
 local function isAlive(m) local h=m:FindFirstChildOfClass("Humanoid"); return h and h.Health>0 end
 local function getAimPart(m)
     if Silent._targetMode=="head_only" then
@@ -55,15 +61,27 @@ local function getTargets()
     end
     return list
 end
+
+-- Punto de referencia del FOV: centro de pantalla o cursor del mouse
+local function getFOVOrigin()
+    if State.Aim.FOVMode=="Cursor" then
+        return Vector2.new(Mouse.X, Mouse.Y)
+    end
+    local vp=Camera.ViewportSize
+    return Vector2.new(vp.X*0.5, vp.Y*0.5)
+end
+
 local function getClosestTarget()
-    local vp=Camera.ViewportSize; local c=Vector2.new(vp.X*0.5,vp.Y*0.5)
-    local camPos=Camera.CFrame.Position; local best,bestD=nil,math.huge
+    local origin=getFOVOrigin()
+    local camPos=Camera.CFrame.Position
+    local best,bestD=nil,math.huge
     for _,m in ipairs(getTargets()) do
         local part=getAimPart(m)
         if part then
             local sp,onS=Camera:WorldToViewportPoint(part.Position)
             if onS and sp.Z>0 then
-                local s=Vector2.new(sp.X,sp.Y); local d=(s-c).Magnitude
+                local s=Vector2.new(sp.X,sp.Y)
+                local d=(s-origin).Magnitude
                 if d<=Silent._fovRadius and d<bestD then
                     local wd=(part.Position-camPos).Magnitude
                     if wd<=State.Aim.MaxDistance and (not Silent._visibleCheck or hasLOS(camPos,part)) then
@@ -75,6 +93,7 @@ local function getClosestTarget()
     end
     return best
 end
+
 local function isTriggerActive()
     if State.Aim.TriggerButton=="Always" then return true end
     return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
@@ -99,11 +118,12 @@ local function getStackFns()
     return getS,setS,info,dbgApi
 end
 
--- Estrategia 1: Operation_One (Gun.send_shoot)
+-- ============================================================
+-- SILENT: 4 estrategias de hook + mousemoverel
+-- ============================================================
 local function stratGunModule()
     local ok,err=pcall(function()
-        local Gun=require(RS.Modules.Items.Item.Gun)
-        Silent._gunModule=Gun
+        local Gun=require(RS.Modules.Items.Item.Gun); Silent._gunModule=Gun
         local d=getDebugApi()
         if not d or type(d.getupvalue)~="function" or type(d.setupvalue)~="function" then error("dbg") end
         if type(Gun.send_shoot)~="function" then error("no send_shoot") end
@@ -129,7 +149,6 @@ local function stratGunModule()
     return true,"gun_module"
 end
 
--- Estrategia 2: stack hook CFrame.new
 local function stratStackCFrame()
     local hookfn=getgenv().hookfunction or hookfunction
     local clonefn=getgenv().clonefunction or clonefunction or function(f) return f end
@@ -167,7 +186,6 @@ local function stratStackCFrame()
     return true,"stack_cframe"
 end
 
--- Estrategia 3: stack hook CFrame.Angles
 local function stratStackAngles()
     local hookfn=getgenv().hookfunction or hookfunction
     local clonefn=getgenv().clonefunction or clonefunction or function(f) return f end
@@ -191,7 +209,6 @@ local function stratStackAngles()
     return true,"stack_angles"
 end
 
--- Estrategia 4: Raycast hook
 local function stratRaycast()
     local hookfn=getgenv().hookfunction or hookfunction
     local closure=getgenv().newcclosure or newcclosure or function(f) return f end
@@ -212,12 +229,6 @@ local function stratRaycast()
     return true,"raycast"
 end
 
--- Estrategia 5: mousemoverel
-local function stratMouseMove()
-    if type(mousemoverel)~="function" then return false,"mousemoverel no disponible" end
-    return true,"mousemoverel"
-end
-
 local StrategyLog={}
 local function installAllStrategies()
     for _,fn in ipairs({stratGunModule,stratStackCFrame,stratStackAngles,stratRaycast}) do
@@ -225,34 +236,35 @@ local function installAllStrategies()
         StrategyLog[#StrategyLog+1]={ok=ok,info=info}
         if ok then Silent._hookInstalled=true; if not Silent._hookStrategy then Silent._hookStrategy=info end end
     end
-    if not Silent._hookInstalled then
-        local ok,info=stratMouseMove()
-        StrategyLog[#StrategyLog+1]={ok=ok,info=info}
-        if ok then Silent._hookStrategy=info end
-    end
     if Silent._hookInstalled then return true,Silent._hookStrategy end
     local parts={}
     for _,t in ipairs(StrategyLog) do parts[#parts+1]=tostring(t.ok)..":"..tostring(t.info) end
     return false,table.concat(parts," | ")
 end
 
--- Aimlock / MouseMove
-local function applyAimlock(target,dt)
+-- ============================================================
+-- AIMLOCK: mueve el mouse con suavizado hacia el objetivo
+-- ============================================================
+local function applyAimlockMouseMove(target, dt)
     if not target then return end
-    local camCF=Camera.CFrame
-    local desired=CFrame.lookAt(camCF.Position,target.worldPos)
-    local alpha=Silent._smoothness<=1 and 1 or math.clamp(dt*(Silent._smoothness*10),0,1)
-    Camera.CFrame=camCF:Lerp(desired,alpha)
-end
-local function applyMouseMove(target,dt)
-    if not target then return end
-    local vp=Camera.ViewportSize; local c=Vector2.new(vp.X*0.5,vp.Y*0.5)
-    local delta=target.screen-c
-    local alpha=Silent._smoothness<=1 and 1 or math.clamp(dt*(Silent._smoothness*10),0,1)
-    if type(mousemoverel)=="function" then pcall(mousemoverel,delta.X*alpha,delta.Y*alpha) end
+    local vp = Camera.ViewportSize
+    local screenCenter = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+    -- delta desde el cursor actual al punto en pantalla del objetivo
+    local cursorPos = Vector2.new(Mouse.X, Mouse.Y)
+    local delta = target.screen - cursorPos
+    -- el MouseMove del aimlock apunta al objetivo en pantalla, no al centro
+    -- alpha según smoothness y dt
+    local alpha = Silent._smoothness <= 1 and 1 or math.clamp(dt * (Silent._smoothness * 10), 0, 1)
+    if type(mousemoverel) == "function" then
+        pcall(mousemoverel, delta.X * alpha, delta.Y * alpha)
+    end
+    -- si el FOV está en modo Center, también queremos acercar la cámara
+    -- pero el MouseMove ya mueve la cámara en juegos con mouse-lock
 end
 
--- FOV
+-- ============================================================
+-- FOV DRAWING
+-- ============================================================
 local fovCircle=Drawing.new("Circle")
 fovCircle.Visible=false; fovCircle.Filled=false; fovCircle.NumSides=64
 fovCircle.Thickness=1.5; fovCircle.Color=State.Aim.FOVColor
@@ -260,7 +272,9 @@ local fovDot=Drawing.new("Circle")
 fovDot.Visible=false; fovDot.Filled=true; fovDot.NumSides=12; fovDot.Thickness=0
 fovDot.Radius=2; fovDot.Color=Color3.fromRGB(255,255,255)
 
+-- ============================================================
 -- ESP
+-- ============================================================
 local espCache={}
 local function makeEspDrawings()
     local box=Drawing.new("Square"); box.Thickness=1.5; box.Filled=false
@@ -301,7 +315,9 @@ local function drawOne(model,displayName)
     d.tracer.From=Vector2.new(vp.X*0.5,vp.Y); d.tracer.To=Vector2.new(pos.X,y+h)
 end
 
--- Loop
+-- ============================================================
+-- LOOP
+-- ============================================================
 RunService.RenderStepped:Connect(function(dt)
     local seen={}
     for _,plr in ipairs(Players:GetPlayers()) do
@@ -319,16 +335,20 @@ RunService.RenderStepped:Connect(function(dt)
         end
     end
     for m,d in pairs(espCache) do if not seen[m] then hideEsp(d) end end
-    local vp=Camera.ViewportSize; local c=Vector2.new(vp.X*0.5,vp.Y*0.5)
+
+    -- FOV en su origin
+    local origin = getFOVOrigin()
     fovCircle.Visible=State.Aim.Enabled and State.Aim.ShowFOV
-    fovCircle.Position=c; fovCircle.Radius=State.Aim.FOV; fovCircle.Color=State.Aim.FOVColor
-    fovDot.Visible=fovCircle.Visible; fovDot.Position=c
-    if State.Aim.Enabled and Silent._mode~="silent" and shouldAimNow() and passHitchance() then
+    fovCircle.Position=origin
+    fovCircle.Radius=State.Aim.FOV
+    fovCircle.Color=State.Aim.FOVColor
+    fovDot.Visible=fovCircle.Visible
+    fovDot.Position=origin
+
+    -- Aimlock / MouseMove
+    if State.Aim.Enabled and Silent._mode=="aimlock" and shouldAimNow() and passHitchance() then
         local t=getClosestTarget()
-        if t then
-            if Silent._mode=="aimlock" then applyAimlock(t,dt)
-            elseif Silent._mode=="mousemove" then applyMouseMove(t,dt) end
-        end
+        if t then applyAimlockMouseMove(t,dt) end
     end
 end)
 
@@ -387,21 +407,17 @@ closeBtn.TextColor3=TXT; closeBtn.Font=Enum.Font.GothamBold; closeBtn.TextSize=1
 closeBtn.Parent=header; corner(closeBtn,8)
 closeBtn.Activated:Connect(function() gui.Enabled=false end)
 
--- Tabs: Visuals, Silent, Aimlock, MouseMove, Settings
 local tabBar=Instance.new("Frame")
 tabBar.Size=UDim2.new(1,-28,0,38); tabBar.Position=UDim2.new(0,14,0,60)
 tabBar.BackgroundColor3=PANEL; tabBar.BorderSizePixel=0; tabBar.Parent=win; corner(tabBar,8)
-
 local tabLayout=Instance.new("UIListLayout")
 tabLayout.FillDirection=Enum.FillDirection.Horizontal
 tabLayout.HorizontalFlex=Enum.UIFlexAlignment.Fill
 tabLayout.Padding=UDim.new(0,4); tabLayout.SortOrder=Enum.SortOrder.LayoutOrder
 tabLayout.Parent=tabBar
-
 local tabPad=Instance.new("UIPadding")
 tabPad.PaddingLeft=UDim.new(0,4); tabPad.PaddingRight=UDim.new(0,4)
-tabPad.PaddingTop=UDim.new(0,4); tabPad.PaddingBottom=UDim.new(0,4)
-tabPad.Parent=tabBar
+tabPad.PaddingTop=UDim.new(0,4); tabPad.PaddingBottom=UDim.new(0,4); tabPad.Parent=tabBar
 
 local content=Instance.new("Frame")
 content.Size=UDim2.new(1,-28,1,-118); content.Position=UDim2.new(0,14,0,108)
@@ -442,14 +458,12 @@ end
 local tVis,visPage=makeTab("Visuals",1)
 local tSil,silPage=makeTab("Silent",2)
 local tAim,aimPage=makeTab("Aimlock",3)
-local tMM,mmPage=makeTab("MouseMove",4)
-local tSet,setPage=makeTab("Settings",5)
+local tSet,setPage=makeTab("Settings",4)
 
 tVis.Activated:Connect(function() selectTab(1) end)
 tSil.Activated:Connect(function() selectTab(2) end)
 tAim.Activated:Connect(function() selectTab(3) end)
-tMM.Activated:Connect(function() selectTab(4) end)
-tSet.Activated:Connect(function() selectTab(5) end)
+tSet.Activated:Connect(function() selectTab(4) end)
 
 local function makeSection(page,text)
     local lbl=Instance.new("TextLabel")
@@ -459,26 +473,21 @@ local function makeSection(page,text)
     return lbl
 end
 
--- Toggle: botón completo cubre la fila, con switch visual
 local function makeToggle(page,text,default,cb)
     local row=Instance.new("TextButton")
     row.Size=UDim2.new(1,0,0,34); row.BackgroundColor3=ROW; row.BorderSizePixel=0
     row.Text=""; row.AutoButtonColor=false; row.Parent=page; corner(row,6)
-
     local lbl=Instance.new("TextLabel")
     lbl.Size=UDim2.new(1,-64,1,0); lbl.Position=UDim2.new(0,12,0,0)
     lbl.BackgroundTransparency=1; lbl.Text=text; lbl.TextColor3=TXT
     lbl.Font=Enum.Font.Gotham; lbl.TextSize=13
     lbl.TextXAlignment=Enum.TextXAlignment.Left; lbl.Parent=row
-
     local sw=Instance.new("Frame")
     sw.Size=UDim2.new(0,38,0,20); sw.Position=UDim2.new(1,-50,0.5,-10)
     sw.BackgroundColor3=Color3.fromRGB(50,50,60); sw.BorderSizePixel=0; sw.Parent=row; corner(sw,10)
-
     local knob=Instance.new("Frame")
     knob.Size=UDim2.new(0,16,0,16); knob.Position=UDim2.new(0,2,0.5,-8)
     knob.BackgroundColor3=Color3.fromRGB(200,200,205); knob.BorderSizePixel=0; knob.Parent=sw; corner(knob,8)
-
     local state=default
     local function apply(anim)
         local info=TweenInfo.new(anim and 0.16 or 0,Enum.EasingStyle.Quad,Enum.EasingDirection.Out)
@@ -489,65 +498,53 @@ local function makeToggle(page,text,default,cb)
         }):Play()
     end
     apply(false)
-
-    row.Activated:Connect(function()
-        state=not state; apply(true); cb(state)
-    end)
+    row.Activated:Connect(function() state=not state; apply(true); cb(state) end)
     return row
 end
 
--- Slider: el TextButton cubre toda la fila (no solo el track) y el track está debajo
 local function makeSlider(page,text,minV,maxV,default,cb)
     local row=Instance.new("Frame")
     row.Size=UDim2.new(1,0,0,48); row.BackgroundColor3=ROW; row.BorderSizePixel=0
     row.Parent=page; corner(row,6)
-
     local lbl=Instance.new("TextLabel")
     lbl.Size=UDim2.new(1,-80,0,16); lbl.Position=UDim2.new(0,12,0,6)
     lbl.BackgroundTransparency=1; lbl.Text=text; lbl.TextColor3=TXT
     lbl.Font=Enum.Font.Gotham; lbl.TextSize=13
     lbl.TextXAlignment=Enum.TextXAlignment.Left; lbl.Parent=row
-
     local valLbl=Instance.new("TextLabel")
     valLbl.Size=UDim2.new(0,60,0,16); valLbl.Position=UDim2.new(1,-72,0,6)
     valLbl.BackgroundTransparency=1; valLbl.Text=tostring(default); valLbl.TextColor3=ACCENT
     valLbl.Font=Enum.Font.GothamMedium; valLbl.TextSize=12
     valLbl.TextXAlignment=Enum.TextXAlignment.Right; valLbl.Parent=row
-
     local track=Instance.new("Frame")
     track.Size=UDim2.new(1,-24,0,6); track.Position=UDim2.new(0,12,0,32)
     track.BackgroundColor3=Color3.fromRGB(45,45,55); track.BorderSizePixel=0; track.Parent=row; corner(track,3)
-
     local fill=Instance.new("Frame")
     fill.Size=UDim2.new((default-minV)/(maxV-minV),0,1,0)
     fill.BackgroundColor3=ACCENT; fill.BorderSizePixel=0; fill.Parent=track; corner(fill,3)
-
     local knob=Instance.new("Frame")
     knob.Size=UDim2.new(0,12,0,12); knob.AnchorPoint=Vector2.new(0.5,0.5)
     knob.Position=UDim2.new((default-minV)/(maxV-minV),0,0.5,0)
     knob.BackgroundColor3=Color3.fromRGB(240,240,245); knob.BorderSizePixel=0; knob.Parent=track; corner(knob,6)
-
     local hit=Instance.new("TextButton")
     hit.Size=UDim2.new(1,0,0,20); hit.Position=UDim2.new(0,0,0,24)
     hit.BackgroundTransparency=1; hit.Text=""; hit.AutoButtonColor=false; hit.Parent=row
-
     local dragging=false
     local function setVal(v,fire)
         v=math.clamp(v,minV,maxV)
         local pct=(v-minV)/(maxV-minV)
-        fill.Size=UDim2.new(pct,0,1,0)
-        knob.Position=UDim2.new(pct,0,0.5,0)
+        fill.Size=UDim2.new(pct,0,1,0); knob.Position=UDim2.new(pct,0,0.5,0)
         local r=math.floor(v*10+0.5)/10
         valLbl.Text=tostring(r)
         if fire then cb(r) end
     end
-    local function updFromInput(px)
+    local function upd(px)
         local pct=math.clamp((px-hit.AbsolutePosition.X)/hit.AbsoluteSize.X,0,1)
         setVal(minV+pct*(maxV-minV),true)
     end
     hit.InputBegan:Connect(function(i)
         if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
-            dragging=true; updFromInput(i.Position.X)
+            dragging=true; upd(i.Position.X)
         end
     end)
     hit.InputEnded:Connect(function(i)
@@ -557,7 +554,7 @@ local function makeSlider(page,text,minV,maxV,default,cb)
     end)
     UIS.InputChanged:Connect(function(i)
         if dragging and (i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch) then
-            updFromInput(i.Position.X)
+            upd(i.Position.X)
         end
     end)
     setVal(default,false)
@@ -568,17 +565,14 @@ local function makeColor(page,text,default,cb)
     local row=Instance.new("Frame")
     row.Size=UDim2.new(1,0,0,92); row.BackgroundColor3=ROW; row.BorderSizePixel=0
     row.Parent=page; corner(row,6)
-
     local lbl=Instance.new("TextLabel")
     lbl.Size=UDim2.new(1,-80,0,16); lbl.Position=UDim2.new(0,12,0,6)
     lbl.BackgroundTransparency=1; lbl.Text=text; lbl.TextColor3=TXT
     lbl.Font=Enum.Font.Gotham; lbl.TextSize=13
     lbl.TextXAlignment=Enum.TextXAlignment.Left; lbl.Parent=row
-
     local preview=Instance.new("Frame")
     preview.Size=UDim2.new(0,40,0,16); preview.Position=UDim2.new(1,-52,0,6)
     preview.BackgroundColor3=default; preview.BorderSizePixel=0; preview.Parent=row; corner(preview,4)
-
     local c={R=default.R*255,G=default.G*255,B=default.B*255}
     local function apply()
         local col=Color3.fromRGB(c.R,c.G,c.B)
@@ -621,15 +615,6 @@ local function makeColor(page,text,default,cb)
     return row
 end
 
-local function makeButton(page,text,cb)
-    local b=Instance.new("TextButton")
-    b.Size=UDim2.new(1,0,0,32); b.BackgroundColor3=Color3.fromRGB(45,45,55)
-    b.BorderSizePixel=0; b.Text=text; b.TextColor3=ACCENT
-    b.Font=Enum.Font.GothamMedium; b.TextSize=13; b.AutoButtonColor=false; b.Parent=page; corner(b,6)
-    b.Activated:Connect(function() cb() end)
-    return b
-end
-
 -- ============ Visuals ============
 makeSection(visPage,"ESP")
 makeToggle(visPage,"ESP Enabled",false,function(v) State.ESP.Enabled=v end)
@@ -668,7 +653,7 @@ makeColor(silPage,"FOV Color",Color3.fromRGB(0,255,180),function(c)
 end)
 
 -- ============ Aimlock ============
-makeSection(aimPage,"AIMLOCK (fija la cámara)")
+makeSection(aimPage,"AIMLOCK (MouseMove con suavizado)")
 makeToggle(aimPage,"Aimlock Enabled",false,function(v)
     State.Aim.Enabled=v; Silent._enabled=v; Silent._mode="aimlock"; State.Aim.Mode="Aimlock"
 end)
@@ -690,30 +675,29 @@ makeColor(aimPage,"FOV Color",Color3.fromRGB(0,255,180),function(c)
     State.Aim.FOVColor=c; fovCircle.Color=c
 end)
 
--- ============ MouseMove ============
-makeSection(mmPage,"MOUSEMOVE (mueve el mouse con suavizado)")
-makeToggle(mmPage,"MouseMove Enabled",false,function(v)
-    State.Aim.Enabled=v; Silent._enabled=v; Silent._mode="mousemove"; State.Aim.Mode="MouseMove"
-end)
-makeToggle(mmPage,"Wall Check",true,function(v) Silent._visibleCheck=v end)
-makeToggle(mmPage,"Team Check",true,function(v) Silent._teamCheck=v end)
-makeToggle(mmPage,"Head Only",true,function(v) Silent._targetMode=v and "head_only" or "custom_parts" end)
-makeToggle(mmPage,"Include NPCs in Aim",false,function(v) State.Aim.IncludeNPCs=v end)
-makeToggle(mmPage,"Hold To Aim",true,function(v) State.Aim.HoldToAim=v end)
-makeSection(mmPage,"FOV / SMOOTHNESS")
-makeSlider(mmPage,"FOV Radius",10,500,80,function(v)
-    State.Aim.FOV=v; Silent._fovRadius=v; Silent._fovRadiusSq=v*v
-end)
-makeSlider(mmPage,"Smoothness",1,20,6,function(v)
-    State.Aim.Smoothness=v; Silent._smoothness=v
-end)
-makeSlider(mmPage,"Aim Max Distance",100,3000,1200,function(v) State.Aim.MaxDistance=v end)
-makeToggle(mmPage,"Show FOV Circle",true,function(v) State.Aim.ShowFOV=v end)
-makeColor(mmPage,"FOV Color",Color3.fromRGB(0,255,180),function(c)
-    State.Aim.FOVColor=c; fovCircle.Color=c
+-- ============ Settings ============
+makeSection(setPage,"FOV MODE")
+local fovModeRow=Instance.new("Frame")
+fovModeRow.Size=UDim2.new(1,0,0,36); fovModeRow.BackgroundColor3=ROW; fovModeRow.BorderSizePixel=0
+fovModeRow.Parent=setPage; corner(fovModeRow,6)
+local fovModeLbl=Instance.new("TextLabel")
+fovModeLbl.Size=UDim2.new(0,130,1,0); fovModeLbl.Position=UDim2.new(0,12,0,0)
+fovModeLbl.BackgroundTransparency=1; fovModeLbl.Text="FOV reference:"; fovModeLbl.TextColor3=TXT
+fovModeLbl.Font=Enum.Font.Gotham; fovModeLbl.TextSize=13
+fovModeLbl.TextXAlignment=Enum.TextXAlignment.Left; fovModeLbl.Parent=fovModeRow
+local fovModeBtn=Instance.new("TextButton")
+fovModeBtn.Size=UDim2.new(1,-150,0,24); fovModeBtn.Position=UDim2.new(0,140,0.5,-12)
+fovModeBtn.BackgroundColor3=Color3.fromRGB(45,45,55); fovModeBtn.BorderSizePixel=0
+fovModeBtn.Text=State.Aim.FOVMode; fovModeBtn.TextColor3=ACCENT
+fovModeBtn.Font=Enum.Font.GothamMedium; fovModeBtn.TextSize=13
+fovModeBtn.AutoButtonColor=false; fovModeBtn.Parent=fovModeRow; corner(fovModeBtn,5)
+local fovModes={"Center","Cursor"}; local fovModeIdx=1
+fovModeBtn.Activated:Connect(function()
+    fovModeIdx=fovModeIdx%#fovModes+1
+    State.Aim.FOVMode=fovModes[fovModeIdx]
+    fovModeBtn.Text=State.Aim.FOVMode
 end)
 
--- ============ Settings ============
 makeSection(setPage,"MENU KEYBIND")
 local keyRow=Instance.new("Frame")
 keyRow.Size=UDim2.new(1,0,0,46); keyRow.BackgroundColor3=ROW; keyRow.BorderSizePixel=0
@@ -775,16 +759,14 @@ statusLbl.Parent=setPage; corner(statusLbl,6)
 
 local infoLbl=Instance.new("TextLabel")
 infoLbl.Size=UDim2.new(1,0,0,80); infoLbl.BackgroundColor3=ROW; infoLbl.BorderSizePixel=0
-infoLbl.Text="Todo arranca apagado. Silent usa hooks (Gun / CFrame.new / CFrame.Angles / Raycast); Aimlock fija la cámara; MouseMove mueve el mouse. Smoothness: 1 = snap, más alto = suave."
+infoLbl.Text="Todo arranca apagado. Silent usa hooks; Aimlock mueve el mouse con suavizado (smoothness). FOV: Center = centro de pantalla; Cursor = sigue al mouse."
 infoLbl.TextColor3=TXT; infoLbl.Font=Enum.Font.Gotham; infoLbl.TextSize=12
 infoLbl.TextWrapped=true; infoLbl.TextXAlignment=Enum.TextXAlignment.Left
 infoLbl.Parent=setPage; corner(infoLbl,6)
 
 selectTab(1)
 
--- ============================================================
 -- INIT
--- ============================================================
 Silent._enabled=false; State.Aim.Enabled=false
 Silent._teamCheck=State.Aim.TeamCheck
 Silent._visibleCheck=State.Aim.WallCheck
