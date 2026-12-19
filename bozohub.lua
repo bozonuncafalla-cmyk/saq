@@ -1,215 +1,28 @@
--- BozoHub: sp4m UI library + Universal ESP (Players/NPCs) + Universal Silent Aim
--- Roblox Lua (executor) — Drawing, hookfunction, getgenv, debug/dbg
+-- BozoHub: sp4m UI (tu librería intacta) + Silent Aim universal + FOV/Hitchance
+-- Roblox Lua (executor). Requiere: Drawing, hookfunction, getgenv, debug/dbg, getcustomasset
 
 -- ============================================================
--- PART 1: sp4m UI library (tu sampleui_1.txt, sin cambios de API)
+-- PART 1: TU LIBRERÍA sp4m (sampleui_1.txt) — pegala acá completa
+-- ============================================================
+--[[ PEGAR ACÁ EL CONTENIDO COMPLETO DE sampleui_1.txt SIN MODIFICAR ]]
+
+-- ============================================================
+-- PART 2: Controles extra propios (slider + color picker) porque
+-- la librería sp4m no los trae con esa firma.
 -- ============================================================
 local uis = game:GetService("UserInputService")
 local players = game:GetService("Players")
 local ws = game:GetService("Workspace")
-local http_service = game:GetService("HttpService")
-local gui_service = game:GetService("GuiService")
-local lighting = game:GetService("Lighting")
 local run = game:GetService("RunService")
-local stats = game:GetService("Stats")
-local coregui = game:GetService("CoreGui")
-local debris = game:GetService("Debris")
-local tween_service = game:GetService("TweenService")
 local rs = game:GetService("ReplicatedStorage")
-local vec2 = Vector2.new
-local vec3 = Vector3.new
-local dim2 = UDim2.new
-local dim = UDim.new
-local rect = Rect.new
-local cfr = CFrame.new
-local color = Color3.new
-local rgb = Color3.fromRGB
-local hex = Color3.fromHex
-local hsv = Color3.fromHSV
-local rgbseq = ColorSequence.new
-local rgbkey = ColorSequenceKeypoint.new
+local coregui = game:GetService("CoreGui")
 local camera = ws.CurrentCamera
 local lp = players.LocalPlayer
-local mouse = lp:GetMouse()
-local gui_offset = gui_service:GetGuiInset().Y
-local max = math.max
-local floor = math.floor
-local min = math.min
-local abs = math.abs
-if getgenv().library then
-	getgenv().library:unload()
-end
-getgenv().library = {
-	flags = {},
-	config_flags = {},
-	connections = {},
-	notifications = {},
-	instances = {},
-	main_frame = {},
-	config_holder,
-	current_tab,
-	current_element_open,
-	dock_button_holder,
-	gui,
-	sin = 0,
-	keybind_path,
-	panel_open = false,
-	directory = "sample_new",
-	folders = {
-		"/fonts",
-		"/configs",
-	},
-	font,
-}
-local flags = library.flags
-local config_flags = library.config_flags
-local themes = {
-	preset = {
-		["outline"] = rgb(32, 32, 38),
-		["inline"] = rgb(60, 55, 75),
-		["accent"] = rgb(255, 128, 0),
-		["contrast"] = rgb(35, 35, 47),
-		["text"] = rgb(170, 170, 170),
-		["unselected_text"] = rgb(90, 90, 90),
-		["text_outline"] = rgb(0, 0, 0),
-		["glow"] = rgb(255, 128, 0),
-	},
-	utility = {
-		["outline"] = { ["BackgroundColor3"] = {}, ["Color"] = {} },
-		["inline"] = { ["BackgroundColor3"] = {} },
-		["accent"] = {
-			["BackgroundColor3"] = {}, ["TextColor3"] = {}, ["ImageColor3"] = {},
-			["BorderColor3"] = {}, ["ScrollBarImageColor3"] = {},
-		},
-		["contrast"] = { ["Color"] = {} },
-		["text"] = { ["TextColor3"] = {} },
-		["text_outline"] = { ["Color"] = {} },
-		["glow"] = { ["ImageColor3"] = {} },
-	},
-}
-local keys = {
-	[Enum.KeyCode.LeftShift] = "LS", [Enum.KeyCode.RightShift] = "RS",
-	[Enum.KeyCode.LeftControl] = "LC", [Enum.KeyCode.RightControl] = "RC",
-	[Enum.KeyCode.Insert] = "INS", [Enum.KeyCode.Backspace] = "BS",
-	[Enum.KeyCode.Return] = "Ent", [Enum.KeyCode.LeftAlt] = "LA",
-	[Enum.KeyCode.RightAlt] = "RA", [Enum.KeyCode.CapsLock] = "CAPS",
-	[Enum.KeyCode.One] = "1", [Enum.KeyCode.Two] = "2", [Enum.KeyCode.Three] = "3",
-	[Enum.KeyCode.Four] = "4", [Enum.KeyCode.Five] = "5", [Enum.KeyCode.Six] = "6",
-	[Enum.KeyCode.Seven] = "7", [Enum.KeyCode.Eight] = "8", [Enum.KeyCode.Nine] = "9",
-	[Enum.KeyCode.Zero] = "0", [Enum.KeyCode.KeypadOne] = "Num1",
-	[Enum.KeyCode.KeypadTwo] = "Num2", [Enum.KeyCode.KeypadThree] = "Num3",
-	[Enum.KeyCode.KeypadFour] = "Num4", [Enum.KeyCode.KeypadFive] = "Num5",
-	[Enum.KeyCode.KeypadSix] = "Num6", [Enum.KeyCode.KeypadSeven] = "Num7",
-	[Enum.KeyCode.KeypadEight] = "Num8", [Enum.KeyCode.KeypadNine] = "Num9",
-	[Enum.KeyCode.KeypadZero] = "Num0", [Enum.KeyCode.Minus] = "-",
-	[Enum.KeyCode.Equals] = "=", [Enum.KeyCode.Tilde] = "~",
-	[Enum.KeyCode.LeftBracket] = "[", [Enum.KeyCode.RightBracket] = "]",
-	[Enum.KeyCode.RightParenthesis] = ")", [Enum.KeyCode.LeftParenthesis] = "(",
-	[Enum.KeyCode.Semicolon] = ",", [Enum.KeyCode.Quote] = "'",
-	[Enum.KeyCode.BackSlash] = "\\", [Enum.KeyCode.Comma] = ",",
-	[Enum.KeyCode.Period] = ".", [Enum.KeyCode.Slash] = "/",
-	[Enum.KeyCode.Asterisk] = "*", [Enum.KeyCode.Plus] = "+",
-	[Enum.KeyCode.Backquote] = "`", [Enum.UserInputType.MouseButton1] = "MB1",
-	[Enum.UserInputType.MouseButton2] = "MB2", [Enum.UserInputType.MouseButton3] = "MB3",
-	[Enum.KeyCode.Escape] = "ESC", [Enum.KeyCode.Space] = "SPC",
-}
-library.__index = library
-for _, path in next, library.folders do
-	makefolder(library.directory .. path)
-end
-if not isfile(library.directory .. "/fonts/main.ttf") then
-	writefile(library.directory .. "/fonts/main.ttf",
-		game:HttpGet("https://github.com/i77lhm/storage/raw/refs/heads/main/fonts/fs-tahoma-8px.ttf"))
-end
-local tahoma = {
-	name = "SmallestPixel7",
-	faces = { { name = "Regular", weight = 400, style = "normal",
-		assetId = getcustomasset(library.directory .. "/fonts/main.ttf") } },
-}
-if not isfile(library.directory .. "/fonts/main_encoded.ttf") then
-	writefile(library.directory .. "/fonts/main_encoded.ttf", http_service:JSONEncode(tahoma))
-end
-library.font = Font.new(getcustomasset(library.directory .. "/fonts/main_encoded.ttf"), Enum.FontWeight.Regular)
+local vec2 = Vector2.new
+local dim2 = UDim2.new
+local dim = UDim.new
+local rgb = Color3.fromRGB
 
-function library.to_screen_point(position)
-	return camera:WorldToViewportPoint(position)
-end
-function library:unload()
-	library.gui:Destroy()
-	for _, connection in library.connections do connection:Disconnect() end
-	for _, item in library.instances do item:Destroy() end
-	getgenv().library = nil
-end
-function library:connection(signal, callback)
-	local connection = signal:Connect(callback)
-	table.insert(library.connections, connection)
-	return connection
-end
-function library:make_resizable(frame)
-	local Frame = Instance.new("TextButton")
-	Frame.Position = dim2(1, -10, 1, -10)
-	Frame.BorderColor3 = rgb(0, 0, 0)
-	Frame.Size = dim2(0, 10, 0, 10)
-	Frame.BorderSizePixel = 0
-	Frame.BackgroundColor3 = rgb(255, 255, 255)
-	Frame.Parent = frame
-	Frame.BackgroundTransparency = 1
-	Frame.Text = ""
-	local resizing = false
-	local start_size
-	local start
-	local og_size = frame.Size
-	Frame.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			resizing = true
-			start = input.Position
-			start_size = frame.Size
-		end
-	end)
-	Frame.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then resizing = false end
-	end)
-	library:connection(uis.InputChanged, function(input, game_event)
-		if resizing and input.UserInputType == Enum.UserInputType.MouseMovement then
-			local viewport_x = camera.ViewportSize.X
-			local viewport_y = camera.ViewportSize.Y
-			local current_size = dim2(
-				start_size.X.Scale,
-				math.clamp(start_size.X.Offset + (input.Position.X - start.X), og_size.X.Offset, viewport_x),
-				start_size.Y.Scale,
-				math.clamp(start_size.Y.Offset + (input.Position.Y - start.Y), og_size.Y.Offset, viewport_y)
-			)
-			frame.Size = current_size
-		end
-	end)
-end
-function library:create(instance, options)
-	local ins = Instance.new(instance)
-	for prop, value in next, options do ins[prop] = value end
-	return ins
-end
-function library:apply_theme(instance, theme, property)
-	table.insert(themes.utility[theme][property], instance)
-end
-
-library.gui = library:create("ScreenGui", {
-	Enabled = true, Parent = coregui, Name = "BozoHub", DisplayOrder = 2, ZIndexBehavior = 1,
-})
-
--- ==== window ====
-local Window = library:window({ Name = "BozoHub", Size = dim2(0, 520, 0, 650) })
-local MainTab = Window:tab({ name = "Main" })
-local VisualsTab = Window:tab({ name = "Visuals" })
-local AimTab = Window:tab({ name = "Silent Aim" })
-
-local VisualsSec = VisualsTab:section({ name = "ESP", side = "left" })
-local NPCSec = VisualsTab:section({ name = "NPC / Bots", side = "right" })
-local AimSec = AimTab:section({ name = "Aim", side = "left" })
-local FOXSec = AimTab:section({ name = "FOV / Hitchance", side = "right" })
-
--- ============================================================
--- PART 2: Estado compartido
--- ============================================================
 local State = {
 	ESP = {
 		Enabled = true, Boxes = true, Names = true, HealthBar = true, Tracers = false,
@@ -218,11 +31,9 @@ local State = {
 	},
 	Aim = {
 		Enabled = true,
-		SilentMode = true,       -- true = silent (stack/mousemoverel), false = aim assist
 		TeamCheck = true,
 		WallCheck = true,
 		AimPart = "Closest",
-		TargetPart = "Head",
 		FOV = 60,
 		FOVColor = Color3.fromRGB(0, 255, 180),
 		ShowFOV = true,
@@ -230,18 +41,125 @@ local State = {
 		MaxDistance = 1200,
 		Keybind = Enum.KeyCode.E,
 		HoldToAim = true,
-	}
+		SilentMode = "silent",
+	},
 }
 
+-- Helper: slider propio con arrastre
+local function makeSlider(parent, name, minV, maxV, default, callback)
+	local holder = Instance.new("Frame")
+	holder.Parent = parent
+	holder.Size = dim2(1, 0, 0, 28)
+	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
+
+	local label = Instance.new("TextLabel")
+	label.Parent = holder
+	label.Size = dim2(1, 0, 0, 12)
+	label.BackgroundTransparency = 1
+	label.FontFace = library.font
+	label.TextSize = 12
+	label.TextColor3 = rgb(170, 170, 170)
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Text = name .. ": " .. tostring(default)
+
+	local track = Instance.new("Frame")
+	track.Parent = holder
+	track.Position = dim2(0, 0, 0, 15)
+	track.Size = dim2(1, 0, 0, 10)
+	track.BackgroundColor3 = rgb(38, 38, 38)
+	track.BorderSizePixel = 0
+
+	local fill = Instance.new("Frame")
+	fill.Parent = track
+	fill.Size = dim2((default - minV) / (maxV - minV), 0, 1, 0)
+	fill.BackgroundColor3 = rgb(255, 128, 0)
+	fill.BorderSizePixel = 0
+
+	local btn = Instance.new("TextButton")
+	btn.Parent = track
+	btn.Size = dim2(1, 0, 1, 0)
+	btn.BackgroundTransparency = 1
+	btn.Text = ""
+
+	local dragging = false
+	local function setValue(v)
+		v = math.clamp(v, minV, maxV)
+		fill.Size = dim2((v - minV) / (maxV - minV), 0, 1, 0)
+		label.Text = name .. ": " .. tostring(math.floor(v * 10 + 0.5) / 10)
+		callback(v)
+	end
+	btn.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+		end
+	end)
+	btn.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+	uis.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local absX = btn.AbsolutePosition.X
+			local absW = btn.AbsoluteSize.X
+			local pct = math.clamp((i.Position.X - absX) / absW, 0, 1)
+			setValue(minV + pct * (maxV - minV))
+		end
+	end)
+	setValue(default)
+	return holder
+end
+
+-- Helper: color picker propio con 3 sliders RGB
+local function makeColorPicker(parent, name, default, callback)
+	local holder = Instance.new("Frame")
+	holder.Parent = parent
+	holder.Size = dim2(1, 0, 0, 88)
+	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
+
+	local preview = Instance.new("Frame")
+	preview.Parent = holder
+	preview.Size = dim2(1, 0, 0, 14)
+	preview.BackgroundColor3 = default
+	preview.BorderSizePixel = 0
+
+	local c = { R = default.R * 255, G = default.G * 255, B = default.B * 255 }
+	local function apply()
+		local col = Color3.fromRGB(c.R, c.G, c.B)
+		preview.BackgroundColor3 = col
+		callback(col)
+	end
+	makeSlider(holder, name .. " R", 0, 255, c.R, function(v) c.R = v; apply() end)
+	makeSlider(holder, name .. " G", 0, 255, c.G, function(v) c.G = v; apply() end)
+	makeSlider(holder, name .. " B", 0, 255, c.B, function(v) c.B = v; apply() end)
+	return holder
+end
+
 -- ============================================================
--- PART 3: Silent Aim universal (stack hook + mousemoverel fallback)
+-- PART 3: Silent Aim (base: Operation_One + universal fallback)
 -- ============================================================
 local Silent = {
-	_enabled = false, _mode = "silent", _teamCheck = true, _visibleCheck = true,
-	_targetMode = "head_only", _fovRadius = 60, _fovRadiusSq = 3600,
-	_showFovCircle = true, _hitchance = 75, _hookInstalled = false,
-	_fovColor = Color3.fromRGB(0, 255, 180),
+	_enabled = false,
+	_mode = "silent",
+	_teamCheck = true,
+	_visibleCheck = true,
+	_targetMode = "head_only",
+	_fovRadius = 60,
+	_fovRadiusSq = 3600,
+	_showFovCircle = true,
+	_hitchance = 75,
+	_hookInstalled = false,
+	_fovCircle = nil,
+	_fovStroke = nil,
+	_fovGui = nil,
+	_hookStrategy = nil,
+	_originalCFrameNew = nil,
+	_gunModule = nil,
+	_originalSendShootUtil = nil,
 }
+
 local TARGET_PARTS = {
 	"Head", "HumanoidRootPart", "Torso", "UpperTorso", "LowerTorso",
 	"LeftArm", "RightArm", "LeftLeg", "RightLeg",
@@ -258,7 +176,7 @@ local function isAlive(model)
 end
 
 local function getAimPart(model)
-	local part = model:FindFirstChild(State.Aim.TargetPart)
+	local part = model:FindFirstChild(State.Aim.AimPart ~= "Closest" and State.Aim.AimPart or "Head")
 	if part and part:IsA("BasePart") then return part end
 	return model:FindFirstChild("Head")
 		or model:FindFirstChild("HumanoidRootPart")
@@ -266,12 +184,10 @@ local function getAimPart(model)
 end
 
 local function hasLOS(fromPos, targetPart)
-	if not State.Aim.WallCheck then return true end
+	if not Silent._visibleCheck then return true end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = {
-		camera, lp.Character, targetPart.Parent,
-	}
+	params.FilterDescendantsInstances = { camera, lp.Character, targetPart.Parent }
 	if targetPart.Parent and targetPart.Parent.Parent == ws then
 		table.insert(params.FilterDescendantsInstances, targetPart.Parent)
 	end
@@ -329,9 +245,8 @@ end
 
 local function shouldAimNow()
 	if not Silent._enabled then return false end
-	if State.Aim.HoldToAim then
-		local key = State.Aim.Keybind
-		if key and not uis:IsKeyDown(key) then return false end
+	if State.Aim.HoldToAim and State.Aim.Keybind then
+		if not uis:IsKeyDown(State.Aim.Keybind) then return false end
 	end
 	return true
 end
@@ -340,55 +255,96 @@ local function passHitchance()
 	return math.random(1, 100) <= Silent._hitchance
 end
 
--- FOV circle (Drawing)
-local fovCircle = Drawing.new("Circle")
-fovCircle.Visible = false
-fovCircle.Filled = false
-fovCircle.NumSides = 64
-fovCircle.Thickness = 1.5
-fovCircle.Color = Silent._fovColor
+local function getDebugApi()
+	if type(dbg) == "table" then return dbg end
+	if type(debug) == "table" then return debug end
+	return nil
+end
 
-local fovLine = Drawing.new("Line")
-fovLine.Visible = false
-fovLine.Color = Color3.fromRGB(255, 80, 80)
-fovLine.Thickness = 1
+local function installSilentHook()
+	if Silent._hookInstalled then return true end
+	local selfRef = Silent
 
--- Hook universal: stack hook en CFrame.new + fallback mousemoverel en RenderStepped
-local originalCFrameNew = nil
-local hookInstalled = false
-local function installUniversalHook()
-	if hookInstalled then return true, "already" end
+	-- Intento 1: hook específico de Operation_One (juegos con ReplicatedStorage.Modules.Items.Item.Gun)
+	local okDelta, errDelta = pcall(function()
+		local GunModule = require(rs.Modules.Items.Item.Gun)
+		selfRef._gunModule = GunModule
+		local dbgApi = getDebugApi()
+		if not dbgApi or type(dbgApi.getupvalue) ~= "function" or type(dbgApi.setupvalue) ~= "function" then
+			error("dbg no disponible")
+		end
+		if type(GunModule.send_shoot) ~= "function" then error("send_shoot no disponible") end
+		local RealUtil = dbgApi.getupvalue(GunModule.send_shoot, 1)
+		if type(RealUtil) ~= "table" or type(RealUtil.validate_position) ~= "function" then
+			error("validate_position no disponible")
+		end
+		local getStackFn = dbgApi.getstack
+		local setStackFn = dbgApi.setstack
+		if type(getStackFn) ~= "function" or type(setStackFn) ~= "function" then
+			error("getstack/setstack no disponible")
+		end
+		selfRef._hookStrategy = "delta"
+		selfRef._originalSendShootUtil = RealUtil
+		local hooked_validate_position = function(origin, target, rayParams)
+			if selfRef._enabled and shouldAimNow() and passHitchance() then
+				local best = getClosestTargetToCenter()
+				if best then
+					local shotCF = getStackFn(2, 3)
+					if typeof(shotCF) == "CFrame" then
+						setStackFn(2, 5, CFrame.lookAt(shotCF.Position, best.part.Position))
+					end
+				end
+			end
+			return RealUtil.validate_position(origin, target, rayParams)
+		end
+		local fakeUtil = setmetatable({}, {
+			__index = function(t, k)
+				if k == "validate_position" then return hooked_validate_position end
+				return RealUtil[k]
+			end,
+		})
+		dbgApi.setupvalue(GunModule.send_shoot, 1, fakeUtil)
+	end)
+	if okDelta then
+		Silent._hookInstalled = true
+		return true
+	end
+
+	-- Intento 2: hook universal a CFrame.new con stack inspection
 	local hookfn = getgenv().hookfunction or hookfunction
 	local clonefn = getgenv().clonefunction or clonefunction or function(f) return f end
 	local closure = getgenv().newcclosure or newcclosure or function(f) return f end
 	if type(hookfn) ~= "function" then
 		return false, "hookfunction no disponible"
 	end
-	originalCFrameNew = clonefn(CFrame.new)
-	local ok, err = pcall(function()
+	local oldCF = clonefn(CFrame.new)
+	selfRef._hookStrategy = "stack"
+	selfRef._originalCFrameNew = oldCF
+	local okStack, errStack = pcall(function()
 		hookfn(CFrame.new, closure(function(...)
-			if not Silent._enabled or Silent._mode ~= "silent" or not shouldAimNow() then
-				return originalCFrameNew(...)
+			if not selfRef._enabled or selfRef._mode ~= "silent" or not shouldAimNow() or not passHitchance() then
+				return oldCF(...)
 			end
-			local dbgApi = (type(dbg) == "table" and dbg) or (type(debug) == "table" and debug) or nil
+			local dbgApi = getDebugApi()
 			local getStackFn = (dbgApi and dbgApi.getstack) or getstack
 			local setStackFn = (dbgApi and dbgApi.setstack) or setstack
 			local infoFn = dbgApi and dbgApi.info
 			if type(getStackFn) ~= "function" or type(setStackFn) ~= "function" then
-				return originalCFrameNew(...)
+				return oldCF(...)
 			end
-			-- Buscar un frame de la pila cuyo nombre parezca de disparo
 			local shotLevel = nil
-			for lvl = 2, 4 do
+			for lvl = 2, 5 do
 				local name = infoFn and infoFn(lvl, "n")
-				if name and (tostring(name):lower():find("shoot", 1, true)
-					or tostring(name):lower():find("fire", 1, true)
-					or tostring(name):lower():find("attack", 1, true)) then
-					shotLevel = lvl
-					break
+				if name then
+					local n = tostring(name):lower()
+					if n:find("shoot", 1, true) or n:find("fire", 1, true)
+						or n:find("attack", 1, true) or n:find("bullet", 1, true) then
+						shotLevel = lvl
+						break
+					end
 				end
 			end
-			if shotLevel and passHitchance() then
+			if shotLevel then
 				local target = getClosestTargetToCenter()
 				if target then
 					local origin = getStackFn(shotLevel, 3)
@@ -397,37 +353,59 @@ local function installUniversalHook()
 					end
 				end
 			end
-			return originalCFrameNew(...)
+			return oldCF(...)
 		end))
 	end)
-	if not ok then
-		originalCFrameNew = nil
-		return false, tostring(err)
+	if not okStack then
+		selfRef._originalCFrameNew = nil
+		return false, "stack hook falló: " .. tostring(errStack) .. " | delta hook falló: " .. tostring(errDelta)
 	end
-	hookInstalled = true
-	return true, "ok"
+	Silent._hookInstalled = true
+	return true
 end
 
--- Fallback mousemoverel: funciona en juegos que apuntan con el mouse
-local function applyMouseAim()
-	if not (Silent._enabled and Silent._mode == "silent" and shouldAimNow()) then
-		fovLine.Visible = false
-		return
-	end
-	local target = getClosestTargetToCenter()
-	if target and passHitchance() then
-		local vp = camera.ViewportSize
-		local center = vec2(vp.X * 0.5, vp.Y * 0.5)
-		local delta = target.screen - center
-		if type(mousemoverel) == "function" then
-			pcall(mousemoverel, delta.X, delta.Y)
-		end
-		fovLine.Visible = true
-		fovLine.From = center
-		fovLine.To = target.screen
-		fovLine.Color = State.Aim.FOVColor
-	else
-		fovLine.Visible = false
+-- FOV circle (UICircle igual que Operation_One)
+local function createUICircle(radius, parent)
+	local circle = Instance.new("Frame")
+	circle.AnchorPoint = Vector2.new(0.5, 0.5)
+	circle.Size = UDim2.fromOffset(radius * 2, radius * 2)
+	circle.BackgroundTransparency = 1
+	circle.BorderSizePixel = 0
+	circle.Visible = false
+	circle.Parent = parent
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 1.5
+	stroke.Color = State.Aim.FOVColor
+	stroke.Transparency = 0
+	stroke.Parent = circle
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = circle
+	return circle, stroke
+end
+
+local function createFovCircle()
+	if Silent._fovCircle then return end
+	local sg = Instance.new("ScreenGui")
+	sg.Name = "BozoHub_FovGui"
+	sg.IgnoreGuiInset = true
+	sg.ResetOnSpawn = false
+	sg.Parent = (gethui and gethui()) or cloneref(coregui)
+	local c, s = createUICircle(Silent._fovRadius, sg)
+	Silent._fovGui = sg
+	Silent._fovCircle = c
+	Silent._fovStroke = s
+end
+
+local function updateFovCircle()
+	if not Silent._fovCircle then return end
+	local vp = camera.ViewportSize
+	local center = vec2(vp.X * 0.5, vp.Y * 0.5)
+	Silent._fovCircle.Visible = State.Aim.Enabled and State.Aim.ShowFOV
+	Silent._fovCircle.Position = UDim2.fromOffset(center.X, center.Y)
+	Silent._fovCircle.Size = UDim2.fromOffset(Silent._fovRadius * 2, Silent._fovRadius * 2)
+	if Silent._fovStroke then
+		Silent._fovStroke.Color = State.Aim.FOVColor
 	end
 end
 
@@ -446,15 +424,12 @@ local function hideEsp(d)
 	d.box.Visible = false; d.tracer.Visible = false
 	d.name.Visible = false; d.hp.Visible = false
 end
-
 local function drawOne(model, displayName)
 	local d = espCache[model]
 	if not d then d = makeEspDrawings(); espCache[model] = d end
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	local root = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Head")
-	if not (State.ESP.Enabled and root and hum and hum.Health > 0) then
-		hideEsp(d); return
-	end
+	if not (State.ESP.Enabled and root and hum and hum.Health > 0) then hideEsp(d); return end
 	local dist = (root.Position - camera.CFrame.Position).Magnitude
 	if dist > State.ESP.MaxDistance then hideEsp(d); return end
 	local pos, onScreen = camera:WorldToViewportPoint(root.Position)
@@ -474,7 +449,7 @@ local function drawOne(model, displayName)
 	d.name.Position = vec2(pos.X, y - 16)
 	local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
 	d.hp.Visible = State.ESP.HealthBar
-	d.hp.Color = Color3.fromRGB(255 * (1 - pct), 255 * pct, 0)
+	d.hp.Color = rgb(255 * (1 - pct), 255 * pct, 0)
 	d.hp.From = vec2(x - 5, y + h)
 	d.hp.To = vec2(x - 5, y + h - h * pct)
 	d.tracer.Visible = State.ESP.Tracers
@@ -484,7 +459,6 @@ local function drawOne(model, displayName)
 end
 
 run.RenderStepped:Connect(function()
-	-- ESP
 	local seen = {}
 	for _, plr in ipairs(players:GetPlayers()) do
 		if plr ~= lp and plr.Character and isAlive(plr.Character) then
@@ -505,42 +479,50 @@ run.RenderStepped:Connect(function()
 	for m, d in pairs(espCache) do
 		if not seen[m] then hideEsp(d) end
 	end
-
-	-- FOV circle
-	local vp = camera.ViewportSize
-	local center = vec2(vp.X * 0.5, vp.Y * 0.5)
-	fovCircle.Visible = State.Aim.Enabled and State.Aim.ShowFOV
-	if fovCircle.Visible then
-		fovCircle.Position = center
-		fovCircle.Radius = State.Aim.FOV
-		fovCircle.Color = State.Aim.FOVColor
-	end
-
-	-- Aim
-	applyMouseAim()
+	updateFovCircle()
 end)
 
 -- ============================================================
--- PART 5: Controles de la UI
+-- PART 5: Menú en la librería sp4m
 -- ============================================================
+if getgenv().BozoHubMenu then
+	pcall(function() getgenv().BozoHubMenu:Destroy() end)
+	getgenv().BozoHubMenu = nil
+end
+
+local Window = library:window({ Name = "BozoHub", Size = dim2(0, 520, 0, 650) })
+getgenv().BozoHubMenu = Window
+
+local MainTab = Window:tab({ name = "Main" })
+local VisualsTab = Window:tab({ name = "Visuals" })
+local AimTab = Window:tab({ name = "Silent Aim" })
+
+local MainSec = MainTab:section({ name = "Master", side = "left" })
+local MainSecR = MainTab:section({ name = "NPC / Team", side = "right" })
+local VisualsSec = VisualsTab:section({ name = "ESP", side = "left" })
+local VisualsSecR = VisualsTab:section({ name = "Distancia", side = "right" })
+local AimSec = AimTab:section({ name = "Aim", side = "left" })
+local FovSec = AimTab:section({ name = "FOV / Hitchance", side = "right" })
+
 -- Main
-MainTab:section({ name = "Master", side = "left" })
-local MasterSec = MainTab:section({ name = "Master", side = "left" })
-MasterSec:toggle({
+MainSec:toggle({
 	name = "ESP Enabled", flag = "esp_enabled", default = true,
 	callback = function(v) State.ESP.Enabled = v end,
 })
-MasterSec:toggle({
+MainSec:toggle({
 	name = "Silent Aim Enabled", flag = "aim_enabled", default = true,
-	callback = function(v) State.Aim.Enabled = v; Silent._enabled = v end,
+	callback = function(v)
+		State.Aim.Enabled = v
+		Silent._enabled = v
+	end,
 })
-MasterSec:toggle({
-	name = "NPC / Bots en ESP", flag = "esp_npcs", default = true,
+MainSecR:toggle({
+	name = "ESP NPCs", flag = "esp_npcs", default = true,
 	callback = function(v) State.ESP.NPCs = v end,
 })
-MasterSec:toggle({
-	name = "Team Check", flag = "team_check", default = true,
-	callback = function(v) State.ESP.TeamCheck = v; Silent._teamCheck = v end,
+MainSecR:toggle({
+	name = "ESP Team Check", flag = "esp_team", default = false,
+	callback = function(v) State.ESP.TeamCheck = v end,
 })
 
 -- Visuals
@@ -552,49 +534,58 @@ VisualsSec:toggle({ name = "Health Bar", flag = "esp_hp", default = true,
 	callback = function(v) State.ESP.HealthBar = v end })
 VisualsSec:toggle({ name = "Tracers", flag = "esp_tracers", default = false,
 	callback = function(v) State.ESP.Tracers = v end })
-VisualsSec:slider({ name = "Max Distance", flag = "esp_dist", min = 100, max = 3000,
-	default = 1200, callback = function(v) State.ESP.MaxDistance = v end })
-VisualsSec:color_picker({ name = "ESP Color", flag = "esp_color", default = Color3.fromRGB(255, 255, 255),
-	callback = function(c) State.ESP.Color = c end })
-
-NPCSec:toggle({ name = "Show NPCs", flag = "npc_show", default = true,
-	callback = function(v) State.ESP.NPCs = v end })
-NPCSec:toggle({ name = "NPCs en Aim", flag = "npc_aim", default = true,
-	callback = function(v) end })
+VisualsSecR:section({ name = "Distancia ESP", side = "right" })
+makeSlider(VisualsSecR.holder, "ESP Max Distance", 100, 3000, 1200, function(v)
+	State.ESP.MaxDistance = v
+end)
+makeColorPicker(VisualsSecR.holder, "ESP Color", Color3.fromRGB(255, 255, 255), function(c)
+	State.ESP.Color = c
+end)
 
 -- Silent Aim
-AimSec:toggle({ name = "Silent Aim", flag = "aim_mode_silent", default = true,
+AimSec:toggle({ name = "Silent Aim (on/off)", flag = "aim_silent", default = true,
 	callback = function(v)
 		Silent._mode = v and "silent" or "aim_assist"
 	end })
 AimSec:toggle({ name = "Wall Check", flag = "aim_wall", default = true,
-	callback = function(v) Silent._visibleCheck = v; State.Aim.WallCheck = v end })
+	callback = function(v)
+		Silent._visibleCheck = v
+		State.Aim.WallCheck = v
+	end })
+AimSec:toggle({ name = "Team Check", flag = "aim_team", default = true,
+	callback = function(v)
+		Silent._teamCheck = v
+		State.Aim.TeamCheck = v
+	end })
+AimSec:toggle({ name = "Hold To Aim (E)", flag = "aim_hold", default = true,
+	callback = function(v) State.Aim.HoldToAim = v end })
 AimSec:toggle({ name = "Head Only", flag = "aim_head", default = true,
 	callback = function(v)
 		Silent._targetMode = v and "head_only" or "custom_parts"
-		State.Aim.TargetPart = v and "Head" or "Closest"
-	end })
-AimSec:toggle({ name = "Hold To Aim (tecla E)", flag = "aim_hold", default = true,
-	callback = function(v) State.Aim.HoldToAim = v end })
-AimSec:keybind({ name = "Aim Key", flag = "aim_key", key = Enum.KeyCode.E, mode = "hold",
-	callback = function(v)
-		if v and v.key then State.Aim.Keybind = v.key end
+		State.Aim.AimPart = v and "Head" or "Closest"
 	end })
 
 -- FOV / Hitchance
-FOXSec:slider({ name = "FOV Radius", flag = "aim_fov", min = 10, max = 400,
-	default = 60, callback = function(v) State.Aim.FOV = v; Silent._fovRadius = v; Silent._fovRadiusSq = v * v end })
-FOXSec:slider({ name = "Hitchance %", flag = "aim_hitchance", min = 0, max = 100,
-	default = 75, callback = function(v) Silent._hitchance = v end })
-FOXSec:toggle({ name = "Show FOV Circle", flag = "aim_show_fov", default = true,
+makeSlider(FovSec.holder, "FOV Radius", 10, 400, 60, function(v)
+	State.Aim.FOV = v
+	Silent._fovRadius = v
+	Silent._fovRadiusSq = v * v
+end)
+makeSlider(FovSec.holder, "Hitchance %", 0, 100, 75, function(v)
+	State.Aim.Hitchance = v
+	Silent._hitchance = v
+end)
+FovSec:toggle({ name = "Show FOV Circle", flag = "aim_fov_show", default = true,
 	callback = function(v) State.Aim.ShowFOV = v end })
-FOXSec:color_picker({ name = "FOV Color", flag = "aim_fov_color", default = Color3.fromRGB(0, 255, 180),
-	callback = function(c) State.Aim.FOVColor = c; Silent._fovColor = c; fovCircle.Color = c end })
-FOXSec:slider({ name = "Max Aim Distance", flag = "aim_dist", min = 100, max = 3000,
-	default = 1200, callback = function(v) State.Aim.MaxDistance = v end })
+makeColorPicker(FovSec.holder, "FOV Color", Color3.fromRGB(0, 255, 180), function(c)
+	State.Aim.FOVColor = c
+end)
+makeSlider(FovSec.holder, "Aim Max Distance", 100, 3000, 1200, function(v)
+	State.Aim.MaxDistance = v
+end)
 
 -- ============================================================
--- PART 6: Init hooks
+-- PART 6: Init
 -- ============================================================
 Silent._enabled = State.Aim.Enabled
 Silent._teamCheck = State.Aim.TeamCheck
@@ -603,12 +594,17 @@ Silent._fovRadius = State.Aim.FOV
 Silent._fovRadiusSq = State.Aim.FOV ^ 2
 Silent._hitchance = State.Aim.Hitchance
 
-local hookOk, hookErr = installUniversalHook()
+createFovCircle()
+updateFovCircle()
+
+local hookOk, hookErr = installSilentHook()
 if not hookOk then
-	library:notification({ text = "Hook stack no disponible, usando mousemoverel", time = 5 })
+	warn("[BozoHub] Silent hook falló: " .. tostring(hookErr))
+	pcall(function()
+		library:notification({ text = "Silent hook falló: " .. tostring(hookErr), time = 6 })
+	end)
 end
 
--- Toggle UI con Insert (o RightShift)
 uis.InputBegan:Connect(function(input, gp)
 	if gp then return end
 	if input.KeyCode == Enum.KeyCode.Insert or input.KeyCode == Enum.KeyCode.RightShift then
