@@ -1,4 +1,4 @@
--- BozoHub v6 — ESP + Silent/Aimlock/MouseMove · FOV Center/Cursor · todo OFF
+-- BozoHub v7 — ESP + Silent + Aimlock (método Camera o Mouse) · FOV Center/Cursor · todo OFF
 local Players    = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace  = game:GetService("Workspace")
@@ -14,9 +14,11 @@ local State = {
     MenuKey = Enum.KeyCode.RightShift,
     ESP = { Enabled=false, Boxes=false, Names=false, HealthBar=false, Tracers=false,
             TeamCheck=false, NPCs=false, MaxDistance=1200, Color=Color3.fromRGB(255,255,255) },
-    Aim = { Enabled=false, Mode="Silent", TeamCheck=true, WallCheck=true, HeadOnly=true,
+    Aim = { Enabled=false, Mode="Silent",           -- "Silent" | "Aimlock"
+            AimlockMethod="Camera",                 -- "Camera" | "Mouse"
+            TeamCheck=true, WallCheck=true, HeadOnly=true,
             IncludeNPCs=false, FOV=80, FOVColor=Color3.fromRGB(0,255,180),
-            FOVMode="Center",           -- "Center" | "Cursor"
+            FOVMode="Center",                       -- "Center" | "Cursor"
             ShowFOV=true, Hitchance=75, Smoothness=6, MaxDistance=1200,
             Keybind=Enum.KeyCode.E, HoldToAim=true, TriggerButton="MouseButton1" },
 }
@@ -62,7 +64,6 @@ local function getTargets()
     return list
 end
 
--- Punto de referencia del FOV: centro de pantalla o cursor del mouse
 local function getFOVOrigin()
     if State.Aim.FOVMode=="Cursor" then
         return Vector2.new(Mouse.X, Mouse.Y)
@@ -119,7 +120,7 @@ local function getStackFns()
 end
 
 -- ============================================================
--- SILENT: 4 estrategias de hook + mousemoverel
+-- SILENT HOOKS
 -- ============================================================
 local function stratGunModule()
     local ok,err=pcall(function()
@@ -243,23 +244,35 @@ local function installAllStrategies()
 end
 
 -- ============================================================
--- AIMLOCK: mueve el mouse con suavizado hacia el objetivo
+-- AIMLOCK — método Camera (lerp CFrame) o Mouse (mousemoverel)
 -- ============================================================
-local function applyAimlockMouseMove(target, dt)
+local function aimlockCamera(target, dt)
+    if not target then return end
+    local camCF = Camera.CFrame
+    local desired = CFrame.lookAt(camCF.Position, target.worldPos)
+    local alpha = Silent._smoothness <= 1 and 1 or math.clamp(dt * (Silent._smoothness * 10), 0, 1)
+    Camera.CFrame = camCF:Lerp(desired, alpha)
+end
+
+local function aimlockMouse(target, dt)
     if not target then return end
     local vp = Camera.ViewportSize
     local screenCenter = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
-    -- delta desde el cursor actual al punto en pantalla del objetivo
     local cursorPos = Vector2.new(Mouse.X, Mouse.Y)
     local delta = target.screen - cursorPos
-    -- el MouseMove del aimlock apunta al objetivo en pantalla, no al centro
-    -- alpha según smoothness y dt
     local alpha = Silent._smoothness <= 1 and 1 or math.clamp(dt * (Silent._smoothness * 10), 0, 1)
     if type(mousemoverel) == "function" then
         pcall(mousemoverel, delta.X * alpha, delta.Y * alpha)
     end
-    -- si el FOV está en modo Center, también queremos acercar la cámara
-    -- pero el MouseMove ya mueve la cámara en juegos con mouse-lock
+end
+
+local function applyAimlock(target, dt)
+    if not target then return end
+    if State.Aim.AimlockMethod == "Mouse" then
+        aimlockMouse(target, dt)
+    else
+        aimlockCamera(target, dt)
+    end
 end
 
 -- ============================================================
@@ -336,19 +349,14 @@ RunService.RenderStepped:Connect(function(dt)
     end
     for m,d in pairs(espCache) do if not seen[m] then hideEsp(d) end end
 
-    -- FOV en su origin
-    local origin = getFOVOrigin()
+    local origin=getFOVOrigin()
     fovCircle.Visible=State.Aim.Enabled and State.Aim.ShowFOV
-    fovCircle.Position=origin
-    fovCircle.Radius=State.Aim.FOV
-    fovCircle.Color=State.Aim.FOVColor
-    fovDot.Visible=fovCircle.Visible
-    fovDot.Position=origin
+    fovCircle.Position=origin; fovCircle.Radius=State.Aim.FOV; fovCircle.Color=State.Aim.FOVColor
+    fovDot.Visible=fovCircle.Visible; fovDot.Position=origin
 
-    -- Aimlock / MouseMove
     if State.Aim.Enabled and Silent._mode=="aimlock" and shouldAimNow() and passHitchance() then
         local t=getClosestTarget()
-        if t then applyAimlockMouseMove(t,dt) end
+        if t then applyAimlock(t, dt) end
     end
 end)
 
@@ -653,10 +661,33 @@ makeColor(silPage,"FOV Color",Color3.fromRGB(0,255,180),function(c)
 end)
 
 -- ============ Aimlock ============
-makeSection(aimPage,"AIMLOCK (MouseMove con suavizado)")
+makeSection(aimPage,"AIMLOCK")
 makeToggle(aimPage,"Aimlock Enabled",false,function(v)
     State.Aim.Enabled=v; Silent._enabled=v; Silent._mode="aimlock"; State.Aim.Mode="Aimlock"
 end)
+
+-- selector de método
+local methodRow=Instance.new("Frame")
+methodRow.Size=UDim2.new(1,0,0,36); methodRow.BackgroundColor3=ROW; methodRow.BorderSizePixel=0
+methodRow.Parent=aimPage; corner(methodRow,6)
+local methodLbl=Instance.new("TextLabel")
+methodLbl.Size=UDim2.new(0,130,1,0); methodLbl.Position=UDim2.new(0,12,0,0)
+methodLbl.BackgroundTransparency=1; methodLbl.Text="Method:"; methodLbl.TextColor3=TXT
+methodLbl.Font=Enum.Font.Gotham; methodLbl.TextSize=13
+methodLbl.TextXAlignment=Enum.TextXAlignment.Left; methodLbl.Parent=methodRow
+local methodBtn=Instance.new("TextButton")
+methodBtn.Size=UDim2.new(1,-150,0,24); methodBtn.Position=UDim2.new(0,140,0.5,-12)
+methodBtn.BackgroundColor3=Color3.fromRGB(45,45,55); methodBtn.BorderSizePixel=0
+methodBtn.Text=State.Aim.AimlockMethod; methodBtn.TextColor3=ACCENT
+methodBtn.Font=Enum.Font.GothamMedium; methodBtn.TextSize=13
+methodBtn.AutoButtonColor=false; methodBtn.Parent=methodRow; corner(methodBtn,5)
+local methods={"Camera","Mouse"}; local methodIdx=1
+methodBtn.Activated:Connect(function()
+    methodIdx=methodIdx%#methods+1
+    State.Aim.AimlockMethod=methods[methodIdx]
+    methodBtn.Text=State.Aim.AimlockMethod
+end)
+
 makeToggle(aimPage,"Wall Check",true,function(v) Silent._visibleCheck=v end)
 makeToggle(aimPage,"Team Check",true,function(v) Silent._teamCheck=v end)
 makeToggle(aimPage,"Head Only",true,function(v) Silent._targetMode=v and "head_only" or "custom_parts" end)
@@ -759,7 +790,7 @@ statusLbl.Parent=setPage; corner(statusLbl,6)
 
 local infoLbl=Instance.new("TextLabel")
 infoLbl.Size=UDim2.new(1,0,0,80); infoLbl.BackgroundColor3=ROW; infoLbl.BorderSizePixel=0
-infoLbl.Text="Todo arranca apagado. Silent usa hooks; Aimlock mueve el mouse con suavizado (smoothness). FOV: Center = centro de pantalla; Cursor = sigue al mouse."
+infoLbl.Text="Todo arranca apagado. Silent usa hooks; Aimlock tiene método Camera (lerp de cámara) o Mouse (mousemoverel con suavizado). FOV: Center = centro de pantalla; Cursor = sigue al mouse."
 infoLbl.TextColor3=TXT; infoLbl.Font=Enum.Font.Gotham; infoLbl.TextSize=12
 infoLbl.TextWrapped=true; infoLbl.TextXAlignment=Enum.TextXAlignment.Left
 infoLbl.Parent=setPage; corner(infoLbl,6)
@@ -779,7 +810,7 @@ if hookOk then
     statusLbl.Text="Hook: OK ("..tostring(Silent._hookStrategy)..")"
     statusLbl.TextColor3=Color3.fromRGB(80,220,120)
 else
-    statusLbl.Text="Hook: sin stack — Aimlock y MouseMove siguen funcionando.\n"..tostring(hookErr)
+    statusLbl.Text="Hook: sin stack — Aimlock sigue funcionando.\n"..tostring(hookErr)
     statusLbl.TextColor3=Color3.fromRGB(230,180,80)
 end
 
